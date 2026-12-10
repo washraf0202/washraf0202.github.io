@@ -6,6 +6,7 @@
   const modalRoot = document.getElementById("modal-root");
 
   let cars = [];
+  let demoMode = false;
 
   function showMsg(text, kind) {
     msg.innerHTML = `<div class="msg ${kind}">${text}</div>`;
@@ -38,7 +39,16 @@
     };
     logoutLink.onclick = async (e) => {
       e.preventDefault();
-      await client().auth.signOut();
+      if (!demoMode) await client().auth.signOut();
+      location.reload();
+    };
+    document.getElementById("view-demo-link").onclick = (e) => {
+      e.preventDefault();
+      demoMode = true;
+      enterDashboard();
+    };
+    document.getElementById("exit-demo-link").onclick = (e) => {
+      e.preventDefault();
       location.reload();
     };
     client()
@@ -52,7 +62,21 @@
     loginSection.classList.add("hidden");
     dashboardSection.classList.remove("hidden");
     logoutLink.classList.remove("hidden");
+    if (demoMode) {
+      document.getElementById("demo-banner").classList.remove("hidden");
+      ["add-car-btn", "add-sale-btn", "add-task-btn", "add-expense-btn"].forEach((id) => {
+        document.getElementById(id).classList.add("hidden");
+      });
+    }
     loadAll();
+  }
+
+  function demoBlocked() {
+    if (demoMode) {
+      showMsg("This is a read-only demo — log in as staff to make changes.", "error");
+      return true;
+    }
+    return false;
   }
 
   // ---------- Tabs ----------
@@ -144,6 +168,7 @@
   }
 
   async function deleteCar(id) {
+    if (demoBlocked()) return;
     if (!confirm("Delete this car permanently?")) return;
     const { error } = await client().from("cars").delete().eq("id", id);
     if (error) return showMsg("Couldn't delete: " + error.message, "error");
@@ -163,8 +188,8 @@
         <td>${c.mileage ? c.mileage.toLocaleString() : ""}</td>
         <td><span class="status ${c.status}">${c.status}</span></td>
         <td class="row-actions">
-          <button class="secondary edit-car" data-id="${c.id}">Edit</button>
-          <button class="danger delete-car" data-id="${c.id}">Delete</button>
+          ${demoMode ? "" : `<button class="secondary edit-car" data-id="${c.id}">Edit</button>
+          <button class="danger delete-car" data-id="${c.id}">Delete</button>`}
         </td>
       </tr>`
       )
@@ -196,7 +221,7 @@
         <td>${e.name}<br><span style="color:var(--text-dim)">${e.email}${e.phone ? " · " + e.phone : ""}</span></td>
         <td>${e.message || ""}</td>
         <td>
-          <select class="enquiry-status" data-id="${e.id}">
+          <select class="enquiry-status" data-id="${e.id}" ${demoMode ? "disabled" : ""}>
             ${["new", "contacted", "closed"]
               .map((s) => `<option value="${s}" ${e.status === s ? "selected" : ""}>${s}</option>`)
               .join("")}
@@ -208,6 +233,7 @@
       .join("");
     document.querySelectorAll(".enquiry-status").forEach((sel) =>
       sel.addEventListener("change", async () => {
+        if (demoBlocked()) return;
         const { error } = await client().from("enquiries").update({ status: sel.value }).eq("id", sel.dataset.id);
         if (error) showMsg("Couldn't update: " + error.message, "error");
       })
@@ -284,12 +310,14 @@
   };
 
   async function toggleTask(id, done) {
+    if (demoBlocked()) return loadTasks();
     const { error } = await client().from("tasks").update({ done }).eq("id", id);
     if (error) showMsg("Couldn't update: " + error.message, "error");
     loadTasks();
   }
 
   async function deleteTask(id) {
+    if (demoBlocked()) return;
     const { error } = await client().from("tasks").delete().eq("id", id);
     if (error) showMsg("Couldn't delete: " + error.message, "error");
     loadTasks();
@@ -302,10 +330,10 @@
       .map(
         (t) => `
       <tr>
-        <td><input type="checkbox" class="task-done" data-id="${t.id}" ${t.done ? "checked" : ""}></td>
+        <td><input type="checkbox" class="task-done" data-id="${t.id}" ${t.done ? "checked" : ""} ${demoMode ? "disabled" : ""}></td>
         <td style="${t.done ? "text-decoration:line-through;color:var(--text-dim);" : ""}">${t.title}${t.notes ? `<br><span style="color:var(--text-dim)">${t.notes}</span>` : ""}</td>
         <td>${t.due_date || ""}</td>
-        <td class="row-actions"><button class="danger delete-task" data-id="${t.id}">Delete</button></td>
+        <td class="row-actions">${demoMode ? "" : `<button class="danger delete-task" data-id="${t.id}">Delete</button>`}</td>
       </tr>`
       )
       .join("");
@@ -341,6 +369,7 @@
   };
 
   async function deleteExpense(id) {
+    if (demoBlocked()) return;
     const { error } = await client().from("expenses").delete().eq("id", id);
     if (error) showMsg("Couldn't delete: " + error.message, "error");
     loadExpenses();
@@ -360,7 +389,7 @@
         <td>${ex.description}</td>
         <td>${ex.category || ""}</td>
         <td>${money(ex.amount)}</td>
-        <td class="row-actions"><button class="danger delete-expense" data-id="${ex.id}">Delete</button></td>
+        <td class="row-actions">${demoMode ? "" : `<button class="danger delete-expense" data-id="${ex.id}">Delete</button>`}</td>
       </tr>`
       )
       .join("");
