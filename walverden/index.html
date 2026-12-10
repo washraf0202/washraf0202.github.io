@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Walverden Autos</title>
+<link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body>
+
+<header class="site-header">
+  <div class="brand">Walverden <span>Autos</span></div>
+  <nav>
+    <a href="#inventory">Cars for sale</a>
+    <a href="admin/">Staff login</a>
+  </nav>
+</header>
+
+<div class="hero">
+  <h1>Quality used cars, honestly priced</h1>
+  <p>Browse our current stock below. Tap any car to ask a question or request to buy — our team will get back to you directly.</p>
+</div>
+
+<main>
+  <div id="msg"></div>
+  <section id="inventory">
+    <div class="toolbar">
+      <strong>Current stock</strong>
+      <span id="count" style="color:var(--text-dim);font-size:0.9rem;"></span>
+    </div>
+    <div id="grid" class="grid">
+      <p style="color:var(--text-dim)">Loading inventory…</p>
+    </div>
+  </section>
+</main>
+
+<div id="modal-root"></div>
+
+<footer class="site-footer">
+  <p>Walverden Autos &middot; <a href="mailto:waqarashraf97@gmail.com">waqarashraf97@gmail.com</a></p>
+</footer>
+
+<script src="https://unpkg.com/@supabase/supabase-js@2"></script>
+<script src="assets/js/config.js"></script>
+<script src="assets/js/supabase-client.js"></script>
+<script src="assets/js/public.js"></script>
+</body>
+</html>
