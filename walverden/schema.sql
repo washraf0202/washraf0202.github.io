@@ -11,7 +11,12 @@ create table if not exists cars (
   mileage int,
   description text,
   image_url text,
-  status text not null default 'available' check (status in ('available','reserved','sold')),
+  -- 'in_prep' = stock that's arrived but isn't listed publicly yet (awaiting
+  -- valet/MOT/photos etc). Flip to 'available' once it's ready to sell.
+  status text not null default 'available' check (status in ('in_prep','available','reserved','sold')),
+  source text, -- e.g. auction, trade-in, part-exchange
+  cost_price numeric(10,2),
+  intake_date date not null default current_date,
   created_at timestamptz not null default now()
 );
 
@@ -59,6 +64,21 @@ create table if not exists expenses (
   created_at timestamptz not null default now()
 );
 
+create table if not exists recoveries (
+  id uuid primary key default gen_random_uuid(),
+  customer_name text not null,
+  phone text,
+  vehicle_description text,
+  pickup_location text,
+  dropoff_location text,
+  job_date date not null default current_date,
+  cost numeric(10,2),
+  status text not null default 'requested' check (status in ('requested','en_route','completed','invoiced')),
+  notes text,
+  is_demo boolean not null default false,
+  created_at timestamptz not null default now()
+);
+
 -- Row-level security: cars are publicly readable; a row flagged is_demo on
 -- the other tables is also publicly readable (used for the "view demo"
 -- read-only mode in the admin dashboard — seed data only, never set this on
@@ -71,6 +91,7 @@ alter table enquiries enable row level security;
 alter table sales enable row level security;
 alter table tasks enable row level security;
 alter table expenses enable row level security;
+alter table recoveries enable row level security;
 
 create policy "cars are publicly readable" on cars
   for select using (true);
@@ -121,6 +142,18 @@ create policy "staff delete expenses" on expenses
   for delete using (auth.role() = 'authenticated');
 
 create policy "demo or staff read expenses" on expenses
+  for select using (is_demo = true or auth.role() = 'authenticated');
+
+create policy "staff insert recoveries" on recoveries
+  for insert with check (auth.role() = 'authenticated');
+
+create policy "staff update recoveries" on recoveries
+  for update using (auth.role() = 'authenticated');
+
+create policy "staff delete recoveries" on recoveries
+  for delete using (auth.role() = 'authenticated');
+
+create policy "demo or staff read recoveries" on recoveries
   for select using (is_demo = true or auth.role() = 'authenticated');
 
 -- Create staff logins in Supabase Auth (Authentication > Users > Add user) —

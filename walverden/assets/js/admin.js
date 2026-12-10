@@ -64,7 +64,7 @@
     logoutLink.classList.remove("hidden");
     if (demoMode) {
       document.getElementById("demo-banner").classList.remove("hidden");
-      ["add-car-btn", "add-sale-btn", "add-task-btn", "add-expense-btn"].forEach((id) => {
+      ["add-car-btn", "add-sale-btn", "add-task-btn", "add-expense-btn", "add-recovery-btn"].forEach((id) => {
         document.getElementById(id).classList.add("hidden");
       });
     }
@@ -142,10 +142,14 @@
       <label>Description</label><textarea name="description" rows="3">${car?.description || ""}</textarea>
       <label>Status</label>
       <select name="status">
-        ${["available", "reserved", "sold"]
-          .map((s) => `<option value="${s}" ${car?.status === s ? "selected" : ""}>${s}</option>`)
+        ${["in_prep", "available", "reserved", "sold"]
+          .map((s) => `<option value="${s}" ${car?.status === s ? "selected" : ""}>${s.replace("_", " ")}</option>`)
           .join("")}
-      </select>`,
+      </select>
+      <label>Source</label>
+      <input name="source" value="${car?.source || ""}" placeholder="e.g. auction, trade-in, part-exchange">
+      <label>Cost price (£)</label><input name="cost_price" type="number" step="0.01" value="${car?.cost_price || ""}">
+      <label>Intake date</label><input name="intake_date" type="date" value="${car?.intake_date || new Date().toISOString().slice(0, 10)}">`,
       async (fd) => {
         const payload = {
           make: fd.get("make"),
@@ -156,6 +160,9 @@
           image_url: fd.get("image_url") || null,
           description: fd.get("description") || null,
           status: fd.get("status"),
+          source: fd.get("source") || null,
+          cost_price: fd.get("cost_price") ? Number(fd.get("cost_price")) : null,
+          intake_date: fd.get("intake_date") || null,
         };
         const { error } = car
           ? await client().from("cars").update(payload).eq("id", car.id)
@@ -186,7 +193,10 @@
         <td>${c.year || ""} ${c.make} ${c.model}</td>
         <td>${money(c.price)}</td>
         <td>${c.mileage ? c.mileage.toLocaleString() : ""}</td>
-        <td><span class="status ${c.status}">${c.status}</span></td>
+        <td><span class="status ${c.status}">${c.status.replace("_", " ")}</span></td>
+        <td>${c.source || ""}</td>
+        <td>${c.cost_price ? money(c.cost_price) : ""}</td>
+        <td>${c.intake_date || ""}</td>
         <td class="row-actions">
           ${demoMode ? "" : `<button class="secondary edit-car" data-id="${c.id}">Edit</button>
           <button class="danger delete-car" data-id="${c.id}">Delete</button>`}
@@ -399,6 +409,93 @@
     renderStats(null, null, data);
   }
 
+  // ---------- Recoveries ----------
+
+  document.getElementById("add-recovery-btn").onclick = () => {
+    openFormModal(
+      "Log recovery job",
+      `
+      <label>Customer name</label><input name="customer_name" required>
+      <label>Phone</label><input name="phone">
+      <label>Vehicle</label><input name="vehicle_description" placeholder="e.g. 2018 Ford Fiesta, reg or description">
+      <label>Pickup location</label><input name="pickup_location">
+      <label>Drop-off location</label><input name="dropoff_location" value="Walverden Autos workshop">
+      <label>Job date</label><input name="job_date" type="date" value="${new Date().toISOString().slice(0, 10)}">
+      <label>Cost (£)</label><input name="cost" type="number" step="0.01">
+      <label>Status</label>
+      <select name="status">
+        ${["requested", "en_route", "completed", "invoiced"]
+          .map((s) => `<option value="${s}">${s.replace("_", " ")}</option>`)
+          .join("")}
+      </select>
+      <label>Notes</label><textarea name="notes" rows="2"></textarea>`,
+      async (fd) => {
+        const { error } = await client().from("recoveries").insert({
+          customer_name: fd.get("customer_name"),
+          phone: fd.get("phone") || null,
+          vehicle_description: fd.get("vehicle_description") || null,
+          pickup_location: fd.get("pickup_location") || null,
+          dropoff_location: fd.get("dropoff_location") || null,
+          job_date: fd.get("job_date"),
+          cost: fd.get("cost") ? Number(fd.get("cost")) : null,
+          status: fd.get("status"),
+          notes: fd.get("notes") || null,
+        });
+        if (error) throw error;
+        loadRecoveries();
+      }
+    );
+  };
+
+  async function deleteRecovery(id) {
+    if (demoBlocked()) return;
+    const { error } = await client().from("recoveries").delete().eq("id", id);
+    if (error) showMsg("Couldn't delete: " + error.message, "error");
+    loadRecoveries();
+  }
+
+  let lastRecoveries = null;
+
+  async function loadRecoveries() {
+    const { data, error } = await client()
+      .from("recoveries")
+      .select("*")
+      .order("job_date", { ascending: false });
+    if (error) return showMsg("Couldn't load recoveries: " + error.message, "error");
+    lastRecoveries = data;
+    document.getElementById("recoveries-table-body").innerHTML = data
+      .map(
+        (r) => `
+      <tr>
+        <td>${r.job_date}</td>
+        <td>${r.customer_name}${r.phone ? `<br><span style="color:var(--text-dim)">${r.phone}</span>` : ""}</td>
+        <td>${r.vehicle_description || ""}</td>
+        <td>${r.pickup_location || "—"} &rarr; ${r.dropoff_location || "—"}</td>
+        <td>${r.cost != null ? money(r.cost) : ""}</td>
+        <td>
+          <select class="recovery-status" data-id="${r.id}" ${demoMode ? "disabled" : ""}>
+            ${["requested", "en_route", "completed", "invoiced"]
+              .map((s) => `<option value="${s}" ${r.status === s ? "selected" : ""}>${s.replace("_", " ")}</option>`)
+              .join("")}
+          </select>
+        </td>
+        <td class="row-actions">${demoMode ? "" : `<button class="danger delete-recovery" data-id="${r.id}">Delete</button>`}</td>
+      </tr>`
+      )
+      .join("");
+    document.querySelectorAll(".recovery-status").forEach((sel) =>
+      sel.addEventListener("change", async () => {
+        if (demoBlocked()) return loadRecoveries();
+        const { error } = await client().from("recoveries").update({ status: sel.value }).eq("id", sel.dataset.id);
+        if (error) showMsg("Couldn't update: " + error.message, "error");
+      })
+    );
+    document.querySelectorAll(".delete-recovery").forEach((b) =>
+      b.addEventListener("click", () => deleteRecovery(b.dataset.id))
+    );
+    renderStats();
+  }
+
   // ---------- Stats ----------
 
   let lastEnquiries = null,
@@ -410,7 +507,11 @@
     if (sales) lastSales = sales;
     if (expenses) lastExpenses = expenses;
     const available = cars.filter((c) => c.status === "available").length;
+    const inPrep = cars.filter((c) => c.status === "in_prep").length;
     const newEnquiries = (lastEnquiries || []).filter((e) => e.status === "new").length;
+    const openRecoveries = (lastRecoveries || []).filter(
+      (r) => r.status === "requested" || r.status === "en_route"
+    ).length;
     const thisMonth = new Date().toISOString().slice(0, 7);
     const salesThisMonth = (lastSales || []).filter((s) => s.sale_date?.startsWith(thisMonth));
     const expensesThisMonth = (lastExpenses || []).filter((e) => e.expense_date?.startsWith(thisMonth));
@@ -419,7 +520,9 @@
 
     document.getElementById("stats").innerHTML = `
       <div class="stat-card"><div class="num">${available}</div><div class="label">Cars available</div></div>
+      <div class="stat-card"><div class="num">${inPrep}</div><div class="label">Cars in prep</div></div>
       <div class="stat-card"><div class="num">${newEnquiries}</div><div class="label">New enquiries</div></div>
+      <div class="stat-card"><div class="num">${openRecoveries}</div><div class="label">Open recovery jobs</div></div>
       <div class="stat-card"><div class="num">${money(salesTotal)}</div><div class="label">Sales this month</div></div>
       <div class="stat-card"><div class="num">${money(expensesTotal)}</div><div class="label">Expenses this month</div></div>`;
   }
@@ -431,5 +534,6 @@
     loadSales();
     loadTasks();
     loadExpenses();
+    loadRecoveries();
   }
 })();

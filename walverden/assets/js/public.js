@@ -85,6 +85,7 @@
       const { data, error } = await client
         .from("cars")
         .select("*")
+        .neq("status", "in_prep")
         .order("created_at", { ascending: false });
       if (error) throw error;
       if (!data.length) {

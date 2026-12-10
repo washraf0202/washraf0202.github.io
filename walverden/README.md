@@ -4,9 +4,13 @@ A static front end (GitHub Pages, this folder) backed by Supabase (Postgres + au
 
 ## Pages
 
-- `index.html` — public site: browse cars for sale, submit an enquiry or a buy request.
-- `admin/index.html` — staff dashboard (login required): inventory CRUD, enquiries inbox,
-  sales log, tasks, expenses, and a few headline stats.
+- `index.html` — public site: browse cars for sale (only stock marked `available`/`reserved`/`sold`
+  — anything still `in_prep` is hidden), submit an enquiry or a buy request.
+- `admin/index.html` — staff dashboard (login required, or a read-only demo — see below):
+  inventory + stock intake (source, cost, intake date, prep status), enquiries inbox,
+  sales log, tasks, expenses, recovery jobs, and a few headline stats. A car logged as
+  `in_prep` tracks it from the day it arrives until it's flipped to `available` and goes live
+  on the public site.
 
 ## Backend
 
@@ -17,9 +21,13 @@ already been applied. `assets/js/config.js` already has this project's URL and p
 
 ## Remaining one-time step: create staff logins
 
-There's no public sign-up page by design. To get into `/admin/`, add a staff account in
-the Supabase dashboard: **Authentication > Users > Add user** (email + password), for each
-person who needs admin access.
+There's no public sign-up page by design. To get into `/admin/` with full read/write access,
+add a staff account in the Supabase dashboard: **Authentication > Users > Add user**
+(email + password), for each person who needs admin access.
+
+Until then, the **"View demo"** link on the login screen shows the dashboard read-only with
+sample data (rows flagged `is_demo = true`) — no login needed. Every add/edit/delete control
+is hidden in that mode.
 
 ## Notes / what's deliberately simple in v1
 

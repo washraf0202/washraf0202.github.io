@@ -83,6 +83,7 @@ main { max-width: 1100px; margin: 0 auto; padding: 32px 24px 80px; }
   color: var(--text-dim);
   margin-bottom: 10px;
 }
+.status.in_prep { color: var(--accent-2); border-color: var(--accent-2); }
 .status.available { color: var(--ok); border-color: var(--ok); }
 .status.reserved { color: var(--accent); border-color: var(--accent); }
 .status.sold { color: var(--danger); border-color: var(--danger); }
