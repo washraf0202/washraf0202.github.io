@@ -14,32 +14,38 @@
   function money(n) {
     return "£" + Number(n).toLocaleString();
   }
-  function db() {
-    return walverdenRequireDb();
+  function client() {
+    return walverdenRequireClient();
   }
 
   // ---------- Auth ----------
 
-  if (!window.walverdenDb) {
-    loginSection.innerHTML = `<div class="msg error">Backend not configured yet. Set FIREBASE_CONFIG in assets/js/config.js.</div>`;
+  if (!window.walverdenClient) {
+    loginSection.innerHTML = `<div class="msg error">Backend not configured yet. Set SUPABASE_URL / SUPABASE_ANON_KEY in assets/js/config.js.</div>`;
   } else {
     document.getElementById("login-form").onsubmit = async (e) => {
       e.preventDefault();
       const fd = new FormData(e.target);
-      try {
-        await window.walverdenAuth.signInWithEmailAndPassword(fd.get("email"), fd.get("password"));
-      } catch (error) {
+      const { error } = await client().auth.signInWithPassword({
+        email: fd.get("email"),
+        password: fd.get("password"),
+      });
+      if (error) {
         showMsg("Login failed: " + error.message, "error");
+      } else {
+        enterDashboard();
       }
     };
     logoutLink.onclick = async (e) => {
       e.preventDefault();
-      await window.walverdenAuth.signOut();
+      await client().auth.signOut();
       location.reload();
     };
-    window.walverdenAuth.onAuthStateChanged((user) => {
-      if (user) enterDashboard();
-    });
+    client()
+      .auth.getSession()
+      .then(({ data }) => {
+        if (data.session) enterDashboard();
+      });
   }
 
   function enterDashboard() {
@@ -95,11 +101,6 @@
       .join("");
   }
 
-  function carLabel(carId) {
-    const c = cars.find((x) => x.id === carId);
-    return c ? `${c.year || ""} ${c.make} ${c.model}`.trim() : "—";
-  }
-
   // ---------- Inventory ----------
 
   document.getElementById("add-car-btn").onclick = () => openCarModal();
@@ -132,12 +133,10 @@
           description: fd.get("description") || null,
           status: fd.get("status"),
         };
-        if (car) {
-          await db().collection("cars").doc(car.id).update(payload);
-        } else {
-          payload.created_at = firebase.firestore.FieldValue.serverTimestamp();
-          await db().collection("cars").add(payload);
-        }
+        const { error } = car
+          ? await client().from("cars").update(payload).eq("id", car.id)
+          : await client().from("cars").insert(payload);
+        if (error) throw error;
         showMsg("Car saved.", "ok");
         loadCars();
       }
@@ -146,22 +145,16 @@
 
   async function deleteCar(id) {
     if (!confirm("Delete this car permanently?")) return;
-    try {
-      await db().collection("cars").doc(id).delete();
-      loadCars();
-    } catch (err) {
-      showMsg("Couldn't delete: " + err.message, "error");
-    }
+    const { error } = await client().from("cars").delete().eq("id", id);
+    if (error) return showMsg("Couldn't delete: " + error.message, "error");
+    loadCars();
   }
 
   async function loadCars() {
-    try {
-      const snap = await db().collection("cars").orderBy("created_at", "desc").get();
-      cars = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-    } catch (err) {
-      return showMsg("Couldn't load cars: " + err.message, "error");
-    }
-    document.getElementById("cars-table-body").innerHTML = cars
+    const { data, error } = await client().from("cars").select("*").order("created_at", { ascending: false });
+    if (error) return showMsg("Couldn't load cars: " + error.message, "error");
+    cars = data;
+    document.getElementById("cars-table-body").innerHTML = data
       .map(
         (c) => `
       <tr>
@@ -188,20 +181,18 @@
   // ---------- Enquiries ----------
 
   async function loadEnquiries() {
-    let data;
-    try {
-      const snap = await db().collection("enquiries").orderBy("created_at", "desc").get();
-      data = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-    } catch (err) {
-      return showMsg("Couldn't load enquiries: " + err.message, "error");
-    }
+    const { data, error } = await client()
+      .from("enquiries")
+      .select("*, cars(make, model)")
+      .order("created_at", { ascending: false });
+    if (error) return showMsg("Couldn't load enquiries: " + error.message, "error");
     document.getElementById("enquiries-table-body").innerHTML = data
       .map(
         (e) => `
       <tr>
-        <td>${e.created_at?.toDate ? e.created_at.toDate().toLocaleDateString() : ""}</td>
+        <td>${new Date(e.created_at).toLocaleDateString()}</td>
         <td>${e.kind === "buy_request" ? "Buy request" : "Enquiry"}</td>
-        <td>${carLabel(e.car_id)}</td>
+        <td>${e.cars ? e.cars.make + " " + e.cars.model : "—"}</td>
         <td>${e.name}<br><span style="color:var(--text-dim)">${e.email}${e.phone ? " · " + e.phone : ""}</span></td>
         <td>${e.message || ""}</td>
         <td>
@@ -217,11 +208,8 @@
       .join("");
     document.querySelectorAll(".enquiry-status").forEach((sel) =>
       sel.addEventListener("change", async () => {
-        try {
-          await db().collection("enquiries").doc(sel.dataset.id).update({ status: sel.value });
-        } catch (err) {
-          showMsg("Couldn't update: " + err.message, "error");
-        }
+        const { error } = await client().from("enquiries").update({ status: sel.value }).eq("id", sel.dataset.id);
+        if (error) showMsg("Couldn't update: " + error.message, "error");
       })
     );
     renderStats(data);
@@ -239,14 +227,14 @@
       <label>Date</label><input name="sale_date" type="date" value="${new Date().toISOString().slice(0, 10)}">
       <label>Notes</label><textarea name="notes" rows="2"></textarea>`,
       async (fd) => {
-        await db().collection("sales").add({
+        const { error } = await client().from("sales").insert({
           car_id: fd.get("car_id") || null,
           customer_name: fd.get("customer_name"),
           sale_price: Number(fd.get("sale_price")),
           sale_date: fd.get("sale_date"),
           notes: fd.get("notes") || null,
-          created_at: firebase.firestore.FieldValue.serverTimestamp(),
         });
+        if (error) throw error;
         showMsg("Sale logged.", "ok");
         loadSales();
       }
@@ -254,19 +242,17 @@
   };
 
   async function loadSales() {
-    let data;
-    try {
-      const snap = await db().collection("sales").orderBy("sale_date", "desc").get();
-      data = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-    } catch (err) {
-      return showMsg("Couldn't load sales: " + err.message, "error");
-    }
+    const { data, error } = await client()
+      .from("sales")
+      .select("*, cars(make, model)")
+      .order("sale_date", { ascending: false });
+    if (error) return showMsg("Couldn't load sales: " + error.message, "error");
     document.getElementById("sales-table-body").innerHTML = data
       .map(
         (s) => `
       <tr>
         <td>${s.sale_date}</td>
-        <td>${carLabel(s.car_id)}</td>
+        <td>${s.cars ? s.cars.make + " " + s.cars.model : "—"}</td>
         <td>${s.customer_name}</td>
         <td>${money(s.sale_price)}</td>
         <td>${s.notes || ""}</td>
@@ -286,44 +272,32 @@
       <label>Due date</label><input name="due_date" type="date">
       <label>Notes</label><textarea name="notes" rows="2"></textarea>`,
       async (fd) => {
-        await db().collection("tasks").add({
+        const { error } = await client().from("tasks").insert({
           title: fd.get("title"),
           due_date: fd.get("due_date") || null,
           notes: fd.get("notes") || null,
-          done: false,
-          created_at: firebase.firestore.FieldValue.serverTimestamp(),
         });
+        if (error) throw error;
         loadTasks();
       }
     );
   };
 
   async function toggleTask(id, done) {
-    try {
-      await db().collection("tasks").doc(id).update({ done });
-    } catch (err) {
-      showMsg("Couldn't update: " + err.message, "error");
-    }
+    const { error } = await client().from("tasks").update({ done }).eq("id", id);
+    if (error) showMsg("Couldn't update: " + error.message, "error");
     loadTasks();
   }
 
   async function deleteTask(id) {
-    try {
-      await db().collection("tasks").doc(id).delete();
-    } catch (err) {
-      showMsg("Couldn't delete: " + err.message, "error");
-    }
+    const { error } = await client().from("tasks").delete().eq("id", id);
+    if (error) showMsg("Couldn't delete: " + error.message, "error");
     loadTasks();
   }
 
   async function loadTasks() {
-    let data;
-    try {
-      const snap = await db().collection("tasks").orderBy("due_date", "asc").get();
-      data = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-    } catch (err) {
-      return showMsg("Couldn't load tasks: " + err.message, "error");
-    }
+    const { data, error } = await client().from("tasks").select("*").order("due_date", { ascending: true });
+    if (error) return showMsg("Couldn't load tasks: " + error.message, "error");
     document.getElementById("tasks-table-body").innerHTML = data
       .map(
         (t) => `
@@ -354,35 +328,30 @@
       <label>Category</label><input name="category" placeholder="e.g. parts, fuel, marketing">
       <label>Date</label><input name="expense_date" type="date" value="${new Date().toISOString().slice(0, 10)}">`,
       async (fd) => {
-        await db().collection("expenses").add({
+        const { error } = await client().from("expenses").insert({
           description: fd.get("description"),
           amount: Number(fd.get("amount")),
           category: fd.get("category") || null,
           expense_date: fd.get("expense_date"),
-          created_at: firebase.firestore.FieldValue.serverTimestamp(),
         });
+        if (error) throw error;
         loadExpenses();
       }
     );
   };
 
   async function deleteExpense(id) {
-    try {
-      await db().collection("expenses").doc(id).delete();
-    } catch (err) {
-      showMsg("Couldn't delete: " + err.message, "error");
-    }
+    const { error } = await client().from("expenses").delete().eq("id", id);
+    if (error) showMsg("Couldn't delete: " + error.message, "error");
     loadExpenses();
   }
 
   async function loadExpenses() {
-    let data;
-    try {
-      const snap = await db().collection("expenses").orderBy("expense_date", "desc").get();
-      data = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-    } catch (err) {
-      return showMsg("Couldn't load expenses: " + err.message, "error");
-    }
+    const { data, error } = await client()
+      .from("expenses")
+      .select("*")
+      .order("expense_date", { ascending: false });
+    if (error) return showMsg("Couldn't load expenses: " + error.message, "error");
     document.getElementById("expenses-table-body").innerHTML = data
       .map(
         (ex) => `

@@ -61,17 +61,16 @@
       e.preventDefault();
       const fd = new FormData(e.target);
       try {
-        const db = walverdenRequireDb();
-        await db.collection("enquiries").add({
+        const client = walverdenRequireClient();
+        const { error } = await client.from("enquiries").insert({
           car_id: car.id,
           kind: fd.get("kind"),
           name: fd.get("name"),
           email: fd.get("email"),
-          phone: fd.get("phone") || "",
-          message: fd.get("message") || "",
-          status: "new",
-          created_at: firebase.firestore.FieldValue.serverTimestamp(),
+          phone: fd.get("phone"),
+          message: fd.get("message"),
         });
+        if (error) throw error;
         modalRoot.innerHTML = "";
         showMsg("Thanks — we've received your message and will be in touch shortly.", "ok");
       } catch (err) {
@@ -82,9 +81,12 @@
 
   async function loadInventory() {
     try {
-      const db = walverdenRequireDb();
-      const snap = await db.collection("cars").orderBy("created_at", "desc").get();
-      const data = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      const client = walverdenRequireClient();
+      const { data, error } = await client
+        .from("cars")
+        .select("*")
+        .order("created_at", { ascending: false });
+      if (error) throw error;
       if (!data.length) {
         grid.innerHTML = `<p style="color:var(--text-dim)">No cars listed right now — check back soon.</p>`;
         count.textContent = "";
@@ -100,7 +102,7 @@
       });
     } catch (err) {
       grid.innerHTML = `<p style="color:var(--text-dim)">Inventory isn't available right now.</p>`;
-      if (window.walverdenDb === null) {
+      if (window.walverdenClient === null) {
         showMsg(
           "This site's backend hasn't been set up yet (see walverden/assets/js/config.js).",
           "error"
